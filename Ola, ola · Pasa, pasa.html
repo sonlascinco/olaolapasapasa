@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Ola, ola · Pasa, pasa</title>
+<meta name="claude:search" content="Juego 3D de esquivar olas con una pasa, basado en el meme “Ola, ola / Pasa, pasa”. Mueves la pasa entre tres carriles, recoges naranjas y mate y abres la puerta para que las olas pasen. Estilo arcade colorido, parecido a un endless runner. Tiene menú principal con opciones de música y sonido, y pausa.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#ffe3a3;--ink:#3b1d36;--card:#fff8e6;--accent:#6b2d5c;--wave:#2aa7d6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--card:#2a1a28;--ink:#ffeccc;--accent:#d08cc0}}
+:root[data-theme="dark"]{--card:#2a1a28;--ink:#ffeccc;--accent:#d08cc0}
+html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font-family:"Trebuchet MS",system-ui,sans-serif;color:var(--ink);touch-action:none;user-select:none}
+#game{position:absolute;inset:0}
+canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:12px;right:12px;display:flex;justify-content:space-between;font-weight:700;font-size:20px;pointer-events:none;text-shadow:0 1px 0 #fff8}
+#bar{height:8px;width:120px;background:#0003;border-radius:4px;overflow:hidden;margin-top:6px}
+#barf{height:100%;width:100%;background:var(--wave)}
+.bub{position:absolute;padding:10px 16px;background:#fff;color:#222;border:3px solid #222;border-radius:22px;font-weight:700;font-size:22px;opacity:0;transform:scale(.7);transition:.18s;pointer-events:none}
+.bub.on{opacity:1;transform:scale(1)}
+#b1{left:6%;top:24%}#b2{right:6%;top:32%}
+#toast{position:absolute;top:44%;width:100%;text-align:center;font-size:34px;font-weight:800;color:#fff;text-shadow:0 2px 0 #0007;opacity:0;transition:opacity .25s;pointer-events:none}
+#ctl{position:absolute;bottom:calc(env(safe-area-inset-bottom,0px) + 14px);left:0;right:0;display:flex;justify-content:center;gap:14px}
+#ctl button{width:74px;height:74px;font-size:30px;border-radius:50%;border:3px solid var(--ink);background:var(--card);color:var(--ink)}
+#ov{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#0005}
+#card{background:var(--card);padding:24px 28px;border-radius:20px;text-align:center;max-width:340px;box-shadow:0 8px 0 #0004}
+#card h1{margin:0 0 6px;font-size:30px;color:var(--accent)}
+#card p{margin:6px 0;font-size:16px;line-height:1.4}
+#go{margin-top:10px;font-size:20px;font-weight:800;padding:12px 28px;border:none;border-radius:30px;background:var(--wave);color:#fff;cursor:pointer}
+#card{width:min(340px,86vw)}
+.mb{display:block;width:100%;margin:8px 0;padding:12px;font-size:18px;font-weight:800;border-radius:28px;border:3px solid var(--ink);background:var(--card);color:var(--ink);cursor:pointer}
+.mb.pri{background:var(--wave);color:#fff;border-color:var(--wave)}
+.pasa{font-size:46px;margin:4px 0}
+.row{display:flex;align-items:center;gap:10px;margin:14px 0;text-align:left}
+.row label{flex:1;display:flex;flex-direction:column;font-weight:700;font-size:15px;gap:6px}
+.row input{width:100%;accent-color:var(--wave)}
+.tg{min-width:60px;padding:9px 0;border-radius:18px;border:none;font-weight:800;background:var(--wave);color:#fff;cursor:pointer}
+.tg.off{background:#888}
+#bp{position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:50%;transform:translateX(-50%);width:44px;height:44px;border-radius:50%;border:3px solid var(--ink);background:var(--card);color:var(--ink);font-size:16px}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud"><div>🍇 <span id="sc">0</span><br><small>Récord <span id="best">0</span></small></div><div style="text-align:right"><span id="lv">❤️❤️❤️</span><div id="bar"><div id="barf"></div></div><small>🚪 puerta</small></div></div>
+<div class="bub" id="b1">Ola, ola.</div>
+<div class="bub" id="b2">Pasa, pasa.</div>
+<div id="toast"></div>
+<div id="ctl"><button id="bl">◀</button><button id="bd">🚪</button><button id="br">▶</button></div>
+<button id="bp" aria-label="Pausa">⏸</button>
+<div id="ov"><div id="card"></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const scene=new THREE.Scene();scene.background=new THREE.Color(0xffe3a3);scene.fog=new THREE.Fog(0xffe3a3,25,75);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+$('game').appendChild(renderer.domElement);
+const camera=new THREE.PerspectiveCamera(60,1,.1,120);
+scene.add(new THREE.HemisphereLight(0xffffff,0xc9a560,.9));
+const sun=new THREE.DirectionalLight(0xffffff,.8);sun.position.set(4,10,6);scene.add(sun);
+function resize(){const w=innerWidth,h=innerHeight;renderer.setSize(w,h);camera.aspect=w/h;camera.fov=w<h?75:60;camera.updateProjectionMatrix()}
+addEventListener('resize',resize);resize();
+
+const LANES=[-2.4,0,2.4];
+const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o));
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(8,260),M(0xe2bb74));ground.rotation.x=-Math.PI/2;ground.position.z=-100;scene.add(ground);
+[-1,1].forEach(s=>{const sea=new THREE.Mesh(new THREE.PlaneGeometry(30,260),M(0x3fb4de,{roughness:.2}));sea.rotation.x=-Math.PI/2;sea.position.set(s*19,-.05,-100);scene.add(sea)});
+const dashes=[];
+[-1.2,1.2].forEach(x=>{for(let i=0;i<22;i++){const d=new THREE.Mesh(new THREE.BoxGeometry(.14,.02,2),M(0xfff3cf));d.position.set(x,.02,-i*5+8);scene.add(d);dashes.push(d)}});
+
+function eye(g,x,y,z,r){const e=new THREE.Mesh(new THREE.SphereGeometry(r,12,12),M(0xffffff));e.position.set(x,y,z);const p=new THREE.Mesh(new THREE.SphereGeometry(r*.5,10,10),M(0x111111));p.position.set(x,y,z+r*.7);g.add(e,p)}
+
+function makePlayer(){
+  const g=new THREE.Group();
+  const geo=new THREE.IcosahedronGeometry(.8,2);const v=geo.attributes.position;
+  for(let i=0;i<v.count;i++){const x=v.getX(i),y=v.getY(i),z=v.getZ(i);const k=1+Math.sin(x*9)*Math.sin(y*7)*Math.sin(z*8)*.09;v.setXYZ(i,x*k,y*k*1.15,z*k)}
+  geo.computeVertexNormals();
+  const body=new THREE.Mesh(geo,M(0x6b2d5c,{flatShading:true}));body.position.y=.95;g.add(body);
+  eye(g,-.28,1.15,.62,.2);eye(g,.28,1.15,.62,.2);
+  const sm=new THREE.Mesh(new THREE.TorusGeometry(.22,.04,8,16,Math.PI),M(0x2a0f26));sm.rotation.z=Math.PI;sm.position.set(0,.8,.72);g.add(sm);
+  const arm=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.5,8),M(0x6b2d5c));
+  const a1=arm.clone();a1.position.set(-.85,.9,.1);a1.rotation.z=.9;const a2=arm.clone();a2.position.set(.85,.9,.1);a2.rotation.z=-.9;g.add(a1,a2);
+  const mate=new THREE.Mesh(new THREE.SphereGeometry(.22,12,12),M(0x4f8f3a));mate.position.set(.95,.55,.3);g.add(mate);
+  const straw=new THREE.Mesh(new THREE.CylinderGeometry(.02,.02,.5,6),M(0xcccccc));straw.position.set(.95,.9,.3);straw.rotation.z=.3;g.add(straw);
+  g.userData.arms=[a1,a2];return g;
+}
+function makeWave(){
+  const g=new THREE.Group();
+  const mat=M(0x6fd0ee,{roughness:.25});
+  const b=new THREE.Mesh(new THREE.SphereGeometry(1,24,16),mat);b.scale.set(1.05,1.6,.7);b.position.y=1.5;g.add(b);
+  const c=new THREE.Mesh(new THREE.TorusGeometry(.8,.3,10,20,Math.PI),mat);c.rotation.y=Math.PI/2;c.position.set(0,2.8,-.1);g.add(c);
+  const f=new THREE.Mesh(new THREE.CylinderGeometry(1.25,1.4,.15,20),M(0xffffff));f.position.y=.08;f.scale.z=.8;g.add(f);
+  eye(g,-.33,1.9,.62,.2);eye(g,.33,1.9,.62,.2);
+  const sm=new THREE.Mesh(new THREE.TorusGeometry(.3,.05,8,16,Math.PI),M(0x14506b));sm.rotation.z=Math.PI;sm.position.set(0,1.5,.68);g.add(sm);
+  return g;
+}
+function makeOrange(){const g=new THREE.Mesh(new THREE.SphereGeometry(.38,14,14),M(0xff9a1f));g.position.y=.8;const w=new THREE.Group();w.add(g);return w}
+function makeMate(){const w=new THREE.Group();const m=new THREE.Mesh(new THREE.SphereGeometry(.38,14,14),M(0x4f8f3a));m.position.y=.8;const s=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.8,6),M(0xdddddd));s.position.set(.1,1.3,0);s.rotation.z=-.3;w.add(m,s);return w}
+function makeDoor(){const g=new THREE.Group();const m=M(0x8b5a2b);
+  [-1.3,1.3].forEach(x=>{const p=new THREE.Mesh(new THREE.BoxGeometry(.25,3.6,.3),m);p.position.set(x,1.8,0);g.add(p)});
+  const l=new THREE.Mesh(new THREE.BoxGeometry(2.85,.3,.3),m);l.position.y=3.6;g.add(l);
+  const glow=new THREE.Mesh(new THREE.PlaneGeometry(2.4,3.4),new THREE.MeshBasicMaterial({color:0xfff2a8,transparent:true,opacity:.25}));glow.position.y=1.8;g.add(glow);return g}
+
+const player=makePlayer();scene.add(player);
+const door=makeDoor();door.position.z=-1.6;door.visible=false;scene.add(door);
+
+let st='menu',score=0,lives=3,t=0,lane=1,spawnT=0,shield=0,cd=0,shake=0,speed=14,flash=0;
+let best=0;try{best=+localStorage.getItem('olapasa')||0}catch(e){}
+$('best').textContent=best;
+let waves=[],items=[];
+
+function toast(txt){const e=$('toast');e.textContent=txt;e.style.opacity=1;clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.opacity=0,700)}
+function bub(id,ms){const e=$(id);e.classList.add('on');clearTimeout(e.h);e.h=setTimeout(()=>e.classList.remove('on'),ms)}
+function hud(){$('sc').textContent=score;$('lv').textContent='❤️'.repeat(Math.max(lives,0))||'💀'}
+
+function reset(){[...waves,...items].forEach(o=>scene.remove(o.m));waves=[];items=[];score=0;lives=3;t=0;lane=1;spawnT=0;shield=0;cd=0;speed=14;hud();player.position.x=0}
+function start(){initAudio();reset();st='play';$('ov').style.display='none'}
+function over(){st='over';try{if(score>best){best=score;localStorage.setItem('olapasa',best)}}catch(e){}
+  $('best').textContent=best;sfx('over');showMenu('over')}
+
+function spawn(){
+  const free=[0,1,2].sort(()=>Math.random()-.5);
+  const n=(t>12&&Math.random()<.4)?2:1;
+  for(let i=0;i<n;i++){const m=makeWave();m.position.set(LANES[free[i]],0,-70);scene.add(m);waves.push({m,l:free[i],done:false,said:false})}
+  if(Math.random()<.8){const l=free[n];const mate=Math.random()<.2;const m=mate?makeMate():makeOrange();m.position.set(LANES[l],0,-66-Math.random()*6);scene.add(m);items.push({m,l,mate})}
+}
+function door_(){if(st!=='play'||cd>0)return;shield=.7;cd=2.6;sfx('door');bub('b1',700);setTimeout(()=>bub('b2',700),200)}
+function move(d){if(st==='play'){const n=Math.max(0,Math.min(2,lane+d));if(n!==lane){lane=n;sfx('move')}}}
+
+addEventListener('keydown',e=>{const k=e.key;
+  if(k==='ArrowLeft'||k==='a'||k==='A')move(-1);
+  else if(k==='ArrowRight'||k==='d'||k==='D')move(1);
+  else if(k===' '||k==='ArrowUp'||k==='w'||k==='W'){e.preventDefault();door_()}
+  else if(k==='Escape'||k==='p'||k==='P')togglePause()});
+$('bl').onclick=()=>move(-1);$('br').onclick=()=>move(1);$('bd').onclick=door_;$('bp').onclick=togglePause;
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&st==='play')togglePause();if(AC){document.hidden?AC.suspend():AC.resume()}});
+let tx=0;
+addEventListener('touchstart',e=>{tx=e.touches[0].clientX},{passive:true});
+addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-tx;if(Math.abs(dx)>35)move(dx>0?1:-1)},{passive:true});
+
+// ---------- Audio (sintetizado, sin archivos) ----------
+const S={music:true,sfx:true,mv:.6,sv:.7};
+try{Object.assign(S,JSON.parse(localStorage.getItem('olapasa-audio')||'{}'))}catch(e){}
+function saveS(){try{localStorage.setItem('olapasa-audio',JSON.stringify(S))}catch(e){}}
+let AC=null,mGain,sGain,mTimer=null,step=0,nextT=0;
+function initAudio(){
+  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}
+    mGain=AC.createGain();sGain=AC.createGain();mGain.connect(AC.destination);sGain.connect(AC.destination);applyVol()}
+  if(AC.state==='suspended')AC.resume();
+  if(S.music)startMusic();
+}
+function applyVol(){if(!AC)return;mGain.gain.value=S.music?S.mv*.35:0;sGain.gain.value=S.sfx?S.sv:0}
+function tone(f,t0,d,type,vol,dest,slide){const o=AC.createOscillator(),g=AC.createGain();o.type=type;o.frequency.setValueAtTime(f,t0);if(slide)o.frequency.exponentialRampToValueAtTime(slide,t0+d);g.gain.setValueAtTime(vol,t0);g.gain.exponentialRampToValueAtTime(.001,t0+d);o.connect(g);g.connect(dest);o.start(t0);o.stop(t0+d+.02)}
+function noise(t0,d,vol,dest){const n=Math.floor(AC.sampleRate*d),b=AC.createBuffer(1,n,AC.sampleRate),a=b.getChannelData(0);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*(1-i/n);const s=AC.createBufferSource(),g=AC.createGain(),f=AC.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;s.buffer=b;g.gain.value=vol;s.connect(f);f.connect(g);g.connect(dest);s.start(t0)}
+const N=n=>440*Math.pow(2,(n-69)/12);
+function sfx(k){
+  if(!AC||!S.sfx)return;const t=AC.currentTime,d=sGain;
+  if(k==='click')tone(N(76),t,.06,'square',.2,d);
+  else if(k==='move')tone(N(72),t,.05,'triangle',.18,d,N(79));
+  else if(k==='orange'){tone(N(84),t,.1,'square',.22,d);tone(N(91),t+.06,.12,'square',.22,d)}
+  else if(k==='mate')[72,76,79,84].forEach((n,i)=>tone(N(n),t+i*.06,.14,'square',.2,d));
+  else if(k==='door'){tone(220,t,.2,'sawtooth',.15,d,140);tone(330,t+.1,.15,'triangle',.2,d,520)}
+  else if(k==='pass')[76,81,88].forEach((n,i)=>tone(N(n),t+i*.07,.25,'triangle',.35,d));
+  else if(k==='splash'){noise(t,.5,.9,d);tone(300,t,.3,'sine',.35,d,80)}
+  else if(k==='over')[72,67,64,60].forEach((n,i)=>tone(N(n),t+i*.2,.35,'triangle',.4,d));
+}
+const MEL=[72,0,76,0,79,0,76,0,74,0,77,0,81,0,77,0,72,0,76,0,79,76,74,0,71,0,74,0,67,0,0,0];
+const BAS=[48,48,55,48,53,53,57,53,48,48,55,48,43,43,50,43];
+function startMusic(){if(!AC||mTimer)return;nextT=AC.currentTime+.05;mTimer=setInterval(sched,60)}
+function stopMusic(){clearInterval(mTimer);mTimer=null}
+function sched(){const dur=.17;while(nextT<AC.currentTime+.3){const i=step%32,m=MEL[i];
+  if(m)tone(N(m),nextT,dur*1.6,'triangle',.5,mGain);
+  if(i%2===0)tone(N(BAS[i/2]-12),nextT,dur*1.8,'square',.16,mGain);
+  if(i%8===0)tone(120,nextT,.12,'sine',.6,mGain,40);
+  step++;nextT+=dur}}
+
+// ---------- Menús ----------
+let prev='main';
+function showMenu(v){
+  if(v!=='options'&&v!=='how')prev=v;
+  const c=$('card'),B=(id,t,cls)=>'<button class="mb '+(cls||'')+'" id="'+id+'">'+t+'</button>';
+  let h='';
+  if(v==='main')h='<h1>Ola, ola… ¡Pasa, pasa!</h1><div class="pasa">🍇🌊</div>'+B('m-play','▶ Jugar','pri')+B('m-opt','⚙️ Opciones')+B('m-how','❓ Cómo jugar')+'<p><small>Récord: '+best+'</small></p>';
+  else if(v==='how')h='<h1>Cómo jugar</h1><p>Eres una pasa en una playa muy peligrosa. Las olas vienen a visitarte.</p><p><b>◀ ▶ / A D</b> cambias de carril<br><b>Espacio</b> abres la puerta: ¡la ola pasa sin mojarte y ganas puntos!<br><b>Esc / P</b> pausa</p><p>🍊 +1 · 🧉 +3 · 🌊 sin puerta = −1 vida</p>'+B('m-back','← Volver');
+  else if(v==='pause')h='<h1>Pausa ⏸</h1>'+B('m-resume','▶ Continuar','pri')+B('m-opt','⚙️ Opciones')+B('m-quit','🏠 Salir al menú');
+  else if(v==='over')h='<h1>¡Te mojaste! 💦</h1><p>Puntos: <b>'+score+'</b><br>Récord: <b>'+best+'</b></p>'+B('m-play','↻ Otra vez','pri')+B('m-opt','⚙️ Opciones')+B('m-quit','🏠 Menú principal');
+  else if(v==='options')h='<h1>Opciones</h1>'
+    +'<div class="row"><button class="tg'+(S.music?'':' off')+'" id="o-mt">'+(S.music?'ON':'OFF')+'</button><label>🎵 Música<input type="range" id="o-mv" min="0" max="100" value="'+Math.round(S.mv*100)+'"></label></div>'
+    +'<div class="row"><button class="tg'+(S.sfx?'':' off')+'" id="o-st">'+(S.sfx?'ON':'OFF')+'</button><label>🔊 Sonidos<input type="range" id="o-sv" min="0" max="100" value="'+Math.round(S.sv*100)+'"></label></div>'
+    +B('m-back','← Volver','pri');
+  c.innerHTML=h;$('ov').style.display='flex';
+  const bind=(id,f)=>{const b=$(id);if(b)b.onclick=()=>{initAudio();sfx('click');f()}};
+  bind('m-play',start);bind('m-opt',()=>showMenu('options'));bind('m-how',()=>showMenu('how'));
+  bind('m-back',()=>showMenu(prev));bind('m-resume',resume);
+  bind('m-quit',()=>{reset();st='menu';showMenu('main')});
+  bind('o-mt',()=>{S.music=!S.music;saveS();applyVol();S.music?startMusic():stopMusic();showMenu('options')});
+  bind('o-st',()=>{S.sfx=!S.sfx;saveS();applyVol();showMenu('options')});
+  const mv=$('o-mv');if(mv)mv.oninput=()=>{S.mv=mv.value/100;saveS();applyVol()};
+  const sv=$('o-sv');if(sv){sv.oninput=()=>{S.sv=sv.value/100;applyVol()};sv.onchange=()=>{saveS();initAudio();sfx('orange')}}
+}
+function resume(){st='play';$('ov').style.display='none'}
+function togglePause(){if(st==='play'){st='pause';showMenu('pause')}else if(st==='pause')resume()}
+
+const clock=new THREE.Clock();
+function loop(){
+  requestAnimationFrame(loop);
+  const dt=Math.min(clock.getDelta(),.05),time=clock.elapsedTime;
+  if(st==='play'){
+    t+=dt;speed=14+Math.min(t*.25,14);const dz=speed*dt;
+    spawnT-=dt;if(spawnT<=0){spawn();spawnT=Math.max(.75,1.7-t*.012)}
+    if(shield>0)shield-=dt;if(cd>0)cd-=dt;
+    for(const w of waves){
+      w.m.position.z+=dz;const z=w.m.position.z;
+      w.m.position.y=Math.sin(time*5+w.l)*.12;w.m.rotation.z=Math.sin(time*4+w.l)*.05;
+      if(!w.said&&z>-28&&w.l===lane){w.said=true;bub('b2',900)}
+      if(!w.done&&z>-1&&z<1.2&&w.l===lane){
+        w.done=true;
+        if(shield>0){score+=5;sfx('pass');toast('¡Pasa, pasa! +5');}
+        else{lives--;shake=.5;flash=1;sfx('splash');hud();toast('¡Splash! 💦');if(lives<=0)over()}
+        hud();
+      }
+    }
+    for(const it of items){
+      it.m.position.z+=dz;it.m.rotation.y+=dt*3;
+      if(!it.done&&it.m.position.z>-1&&it.m.position.z<1&&it.l===lane){it.done=true;scene.remove(it.m);score+=it.mate?3:1;sfx(it.mate?'mate':'orange');hud()}
+    }
+    waves=waves.filter(w=>{if(w.m.position.z>8){scene.remove(w.m);return false}return true});
+    items=items.filter(i=>{if(i.done||i.m.position.z>8){scene.remove(i.m);return false}return true});
+    dashes.forEach(d=>{d.position.z+=dz;if(d.position.z>10)d.position.z-=110});
+    $('barf').style.width=(cd>0?(1-cd/2.6)*100:100)+'%';
+  }
+  player.position.x+=(LANES[lane]-player.position.x)*Math.min(1,dt*14);
+  player.position.y=Math.abs(Math.sin(time*9))*.18*(st==='play'?1:.3);
+  player.rotation.z=(LANES[lane]-player.position.x)*-.08;
+  player.userData.arms[1].rotation.z=-.9+Math.sin(time*(shield>0?18:3))*.5;
+  door.visible=shield>0;door.position.x=player.position.x;
+  if(shield>0)door.scale.setScalar(.6+Math.min(1,(.7-shield)*6)*.4);
+  shake=Math.max(0,shake-dt);
+  camera.position.set(player.position.x*.5+(Math.random()-.5)*shake*.5,4.2,7);
+  camera.lookAt(player.position.x*.3,1.2,-6);
+  scene.background.setHex(flash>0?0xffb0b0:0xffe3a3);flash=Math.max(0,flash-dt*3);
+  renderer.render(scene,camera);
+}
+showMenu('main');
+loop();
+</script>
+</body>
+</html>
